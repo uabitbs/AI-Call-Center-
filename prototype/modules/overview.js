@@ -5,7 +5,20 @@
   const periods = [[1, 'Сегодня'], [7, '7 дней'], [14, '14 дней'], [28, '28 дней']];
   const topics = ['Самовывоз', 'Доставка', 'Оплата', 'Подбор', 'Претензия', 'Срок заказа'];
   const results = ['Решено AI', 'Ответил сотрудник', 'Ждёт ответа', 'Пропущен', 'Ошибка'];
-  const staff = ['Анна К.', 'Марк В.', 'Елена С.'];
+  const shops = new Map([
+    ['demo-1', {
+      staff: ['Анна К.', 'Марк В.', 'Елена С.'], place: 'Север', alternate: 'Центр',
+      historyCase: 1010, historyOrder: 8900, historyCustomer: 520, orderStart: 8808, messageStart: 1,
+      reply: 'Спасибо, приеду после обеда.', sent: '10:28', replied: '10:34'
+    }],
+    ['demo-2', {
+      staff: ['Инга П.', 'Олег Л.', 'Дана Р.'], place: 'Маяк', alternate: 'Пристань',
+      historyCase: 2010, historyOrder: 6900, historyCustomer: 730, orderStart: 6808, messageStart: 11,
+      reply: 'Заберу сегодня вечером.', sent: '11:28', replied: '11:34'
+    }]
+  ]);
+  const sessions = new Map();
+  const today = new Date();
   const languages = ['Русский', 'Литовский', 'Английский'];
   const scenarios = [
     ['Пункт выдачи подтверждён', 'Когда можно забрать заказ?', 'Сегодня до 18:00'],
@@ -28,7 +41,11 @@
   const email = customer => '•••' + customer.slice(-2) + '@•••.example';
 
   // A case owns its order and customer. Both entry paths use this same collection.
-  function demoData(today) {
+  function demoData(storeId) {
+    const shop = shops.get(storeId);
+    if (!shop) return { cases: [], calls: [], messages: [] };
+    const nova = storeId === 'demo-2';
+    const { staff, historyCase, historyOrder, historyCustomer } = shop;
     const cases = [];
     const calls = [];
     function addCase(id, order, customer, topic, lang, owner, records) {
@@ -50,26 +67,39 @@
         calls.push(call);
       }
     }
-    addCase('1001', '8808', '508', 0, 0, 0, [[0, '10:24', 1, true, 146], [0, '09:12', 2, false, 84]]);
-    addCase('1002', '8809', '509', 0, 1, 1, [[0, '10:01', 0, false, 65]]);
-    addCase('1003', '8810', '510', 0, 0, 2, [[0, '08:45', 2, false, 93]]);
-    addCase('1004', '8811', '511', 1, 2, 1, [[0, '08:26', 4, false, 12]]);
-    addCase('1005', '8812', '512', 2, 0, 0, [[0, '08:10', 3, false, 0]]);
-    addCase('1006', '8813', '508', 3, 0, 2, [[2, '16:20', 1, false, 174]]);
-    const conflict = cases.find(item => item.order === '8810');
+    if (nova) {
+      addCase('2001', '6808', '718', 0, 1, 1, [[0, '11:20', 0, false, 78]]);
+      addCase('2002', '6809', '719', 0, 0, 0, [[0, '10:40', 1, true, 129], [0, '10:15', 2, false, 71]]);
+      addCase('2003', '6810', '720', 0, 2, 2, [[0, '09:45', 1, false, 161]]);
+      addCase('2004', '6811', '721', 1, 0, 0, [[0, '09:01', 3, false, 0]]);
+      addCase('2005', '6812', '718', 4, 1, 2, [[1, '12:05', 4, false, 16]]);
+    } else {
+      addCase('1001', '8808', '508', 0, 0, 0, [[0, '10:24', 1, true, 146], [0, '09:12', 2, false, 84]]);
+      addCase('1002', '8809', '509', 0, 1, 1, [[0, '10:01', 0, false, 65]]);
+      addCase('1003', '8810', '510', 0, 0, 2, [[0, '08:45', 2, false, 93]]);
+      addCase('1004', '8811', '511', 1, 2, 1, [[0, '08:26', 4, false, 12]]);
+      addCase('1005', '8812', '512', 2, 0, 0, [[0, '08:10', 3, false, 0]]);
+      addCase('1006', '8813', '508', 3, 0, 2, [[2, '16:20', 1, false, 174]]);
+    }
+    const conflict = cases.find(item => item.order === String(shop.orderStart + 2));
     conflict.fact = 'В заказе и шаблоне указаны разные пункты выдачи';
     conflict.question = 'Какой пункт выдачи верный?';
     for (let day = 1, n = 0; day < 28; day++) {
-      const count = 3 + (day * 7 + Math.floor(day / 3)) % 10;
+      const count = nova ? 2 + day * 5 % 7 : 3 + (day * 7 + Math.floor(day / 3)) % 10;
       for (let i = 0; i < count; i++, n++) {
         const outcome = [0, 1, 0, 2, 3, 0, 4, 1, 0][n % 9];
-        addCase(String(1010 + n), String(8900 + n), String(520 + n % 32),
+        addCase(String(historyCase + n), String(historyOrder + n), String(historyCustomer + n % 32),
           n % topics.length, (day + i) % 3, (day + n) % 3,
           [[day, pad(8 + i) + ':' + pad(n * 13 % 60), outcome, n % 4 === 1, outcome === 3 ? 0 : 25 + n * 17 % 273]]);
       }
     }
     calls.sort((a, b) => a.age - b.age || b.time.localeCompare(a.time));
-    return { cases, calls };
+    return { cases, calls, messages: demoMessages(shop) };
+  }
+
+  function sessionFor(storeId) {
+    if (!sessions.has(storeId)) sessions.set(storeId, demoData(storeId));
+    return sessions.get(storeId);
   }
 
   const templates = {
@@ -82,14 +112,15 @@
     queued: 'В очереди', conflict: 'Конфликт пункта', unknown: 'Результат неизвестен',
     delivered: 'Доставлено', stopped: 'Остановлено'
   };
-  function demoMessages() {
+  function demoMessages({ orderStart, messageStart, place, alternate, reply, sent, replied }) {
+    const order = offset => String(orderStart + offset);
     return [
-      { id: 1, order: '8808', type: 'reminder', place: 'Центр', state: 'queued', time: '17:00' },
-      { id: 2, order: '8809', type: 'reminder', place: 'Север', state: 'queued', time: '18:00' },
-      { id: 3, order: '8810', type: 'pickup', place: 'Север', state: 'conflict', time: '08:47' },
-      { id: 4, order: '8811', type: 'delivery', state: 'unknown', time: '08:30' },
-      { id: 5, order: '8808', type: 'pickup', place: 'Центр', state: 'delivered', time: '10:28',
-        reply: 'Спасибо, приеду после обеда.', replyTime: '10:34' }
+      { id: messageStart, order: order(0), type: 'reminder', place, state: 'queued', time: '17:00' },
+      { id: messageStart + 1, order: order(1), type: 'reminder', place, state: 'queued', time: '18:00' },
+      { id: messageStart + 2, order: order(2), type: 'pickup', place: alternate, expected: place, state: 'conflict', time: '09:47' },
+      { id: messageStart + 3, order: order(3), type: 'delivery', state: 'unknown', time: '09:30' },
+      { id: messageStart + 4, order: order(0), type: 'pickup', place, state: 'delivered', time: sent,
+        reply, replyTime: replied }
     ];
   }
   function messageText(message) {
@@ -97,7 +128,7 @@
   }
   function messageStatus(message) {
     if (message.state === 'unknown') return 'Подтверждения нет. Повторная отправка заблокирована.';
-    if (message.state === 'conflict') return 'В заказе «Центр», в шаблоне «Север». Отправка заблокирована до сверки.';
+    if (message.state === 'conflict') return `В заказе «${message.expected}», в шаблоне «${message.place}». Отправка заблокирована до сверки.`;
     return message.reason || states[message.state];
   }
 
@@ -187,13 +218,11 @@
       </button>`).join('');
   }
 
-  function mount(container, { navigation = true } = {}) {
+  function mount(container, { storeId = 'demo-1', navigation = true } = {}) {
     const root = document.createElement('div');
     root.className = 'ov';
     root.lang = 'ru';
-    const today = new Date();
-    const { cases, calls } = demoData(today);
-    const messages = demoMessages();
+    let { cases, calls, messages } = sessionFor(storeId);
     const routes = { dashboard: 'Панель звонков', history: 'История звонков', sms: 'SMS-центр' };
     let page = 'dashboard';
     let days = 7;
@@ -221,6 +250,7 @@
     }
     function historyPage() {
       const rows = periodCalls();
+      const first = cases[0];
       const options = Object.entries(fields).map(([key, title]) => {
         const values = new Set(rows.map(call => field(call, key)));
         if (filters[key]) values.add(filters[key]);
@@ -231,7 +261,7 @@
       }).join('');
       return `<div class="ov-panel">
         <div class="ov-line"><button data-action="dashboard">← К показателям</button>
-          <button data-order="8808">Заказ №8808</button><button data-customer="508">Покупатель №508</button></div>
+          <button data-order="${first.order}">Заказ №${first.order}</button><button data-customer="${first.customer}">Покупатель №${first.customer}</button></div>
         <div class="ov-filters">
           <label>Поиск<input type="search" autocomplete="off" placeholder="Обращение, заказ, покупатель" value="${esc(filters.query || '')}"></label>
           ${options}
@@ -345,11 +375,14 @@
       }
       return ['Доступ ограничен', '<p class="ov-panel">Нет доступных обращений.</p>'];
     }
+    function pageContent() {
+      if (!cases.length) return '<p class="ov-empty">Нет данных для этого магазина.</p>';
+      if (page === 'dashboard') return dashboard(today, days, periodCalls());
+      return page === 'history' ? historyPage() : smsPage();
+    }
     function render(focus = 'h2') {
       const current = stack.at(-1);
-      const [title, body] = current ? detail(current) : [routes[page],
-        page === 'dashboard' ? dashboard(today, days, periodCalls()) :
-          page === 'history' ? historyPage() : smsPage()];
+      const [title, body] = current ? detail(current) : [routes[page], pageContent()];
       const nav = navigation ? `<nav class="ov-switch" aria-label="Обзор">
         ${Object.entries(routes).map(([key, label]) =>
           `<button data-page="${key}" aria-pressed="${page === key}">${label}</button>`).join('')}
@@ -357,8 +390,18 @@
       root.innerHTML = `${nav}
         <header><div>${current ? '<button data-action="back">← Назад</button>' : '<small>Демо · вымышленные данные</small>'}
           <h2 tabindex="-1">${title}</h2></div>
-          ${!current && page !== 'sms' ? periodPicker() : ''}</header>${body}`;
+          ${!current && cases.length && page !== 'sms' ? periodPicker() : ''}</header>${body}`;
       if (focus) (root.querySelector(focus) || root.querySelector('h2')).focus();
+    }
+    function setStore(id) {
+      if (id === storeId) return;
+      storeId = id;
+      ({ cases, calls, messages } = sessionFor(storeId));
+      days = 7;
+      smsTab = 'queue';
+      stack.length = 0;
+      filters = {};
+      render(root.contains(document.activeElement) ? 'h2' : null);
     }
     function open(route) {
       const key = String(route).toLowerCase().replace(/[-_ ]/g, '');
@@ -435,7 +478,7 @@
     container.replaceChildren(root);
     render(null);
     return {
-      open,
+      open, setStore,
       order: id => show('order', String(id)),
       customer: id => show('customer', String(id)),
       destroy() {
