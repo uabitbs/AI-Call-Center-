@@ -86,11 +86,7 @@
     },
     {
       id: 'pickup', label: 'Самовывоз', icon: 'bag', action: 'Уточнять условия самовывоза',
-      question: 'Где и до скольких можно забрать товар?', check: 'Сверка пункта выдачи',
-      facts: ['Пункт «Облако», вход Б.', 'Выдача ежедневно до 20:00.'],
-      answers: ['В пункте «Облако».', 'Пункт «Облако», вход Б, выдаёт товары ежедневно до 20:00.'],
-      english: ['At the Cloud pickup point.', 'Cloud pickup point, entrance B, is open daily until 8 pm.'],
-      gap: 'Где вход и когда закрывается пункт?'
+      question: 'Где и до скольких можно забрать товар?', check: 'Сверка пункта выдачи'
     }
   ];
   const conditions = {
@@ -99,9 +95,32 @@
     route: 'Ошибочный маршрут', timeout: 'Тайм-аут проверки'
   };
   const versions = ['v1', 'v2'];
-  const defaultStores = [{ id: 'demo-1', name: 'Лумо' }, { id: 'demo-2', name: 'Нова' }];
+  const defaultStores = [
+    { id: 'demo-1', name: 'Лумо', point: 'Север', closing: '20:00' },
+    { id: 'demo-2', name: 'Нова', point: 'Маяк', closing: '19:00' }
+  ];
   const legacyIds = new Map([['lumo', 'demo-1'], ['nova', 'demo-2']]);
   let nextCase = 1;
+
+  function pickupDetails(storeId, language) {
+    const store = defaultStores.find(item => item.id === storeId);
+    const english = language === 'en';
+    const point = store?.point ?? 'Центр';
+    const location = english ? `At the “${point}” pickup point.` : `В пункте «${point}».`;
+    if (!store) {
+      const unknown = english ? 'Hours are unavailable.' : 'Часы работы неизвестны.';
+      return { answers: [location, location + ' ' + unknown], facts: [location, unknown], gap: unknown };
+    }
+    const hours = english
+      ? `The “${point}” pickup point is open until ${store.closing}.`
+      : `Пункт «${point}» работает до ${store.closing}.`;
+    // v1 deliberately omits the hours for the training exercise.
+    return {
+      answers: [location, hours],
+      facts: [hours],
+      gap: english ? 'Closing time' : 'Время закрытия'
+    };
+  }
 
   // Only emit fixed phrases. Names, contacts and arbitrary identifiers in notes
   // cannot be reliably stripped with pattern-based redaction.
@@ -384,12 +403,12 @@
       say('system', 'Входящий звонок · ' + versions[version]);
       wait('Соединение', 'Ожидаем ответа агента…', () => {
         if (condition === 'offline') {
-          fallback('AI недоступен', 'Сервис временно недоступен.', 'Не удалось подключить агента.');
+          fallback('offline', 'AI недоступен', 'Сервис временно недоступен.', 'Не удалось подключить агента.');
           return;
         }
         if (condition === 'route') {
           say('system', 'Ошибка маршрута · выбрана линия поставщиков');
-          fallback('Ошибочный маршрут', 'Вы попали на другую линию.', 'Неверная линия. Данные магазина не запрашивались.');
+          fallback('route', 'Ошибочный маршрут', 'Вы попали на другую линию.', 'Неверная линия. Данные магазина не запрашивались.');
           return;
         }
         const greeting = session.profile.greet ? `Здравствуйте! Я ${session.name}. ` : '';
@@ -403,7 +422,7 @@
         say('agent', 'Могу уточнить. На каком языке продолжим?');
         ask([{ text: 'English, please.', next: () => {
           if (!session.profile.english) {
-            fallback('Язык отключён', 'Английский язык отключён.', 'Доступен только русский язык.');
+            fallback('language-disabled', 'Язык отключён', 'Английский язык отключён.', 'Доступен только русский язык.');
             return;
           }
           call.language = 'en';
@@ -417,7 +436,7 @@
     }
 
     function verify() {
-      const english = condition === 'language';
+      const english = call.language === 'en';
       if (condition === 'privacy') {
         wait('Проверка', 'Проверяем подтверждение личности…', refuse);
       } else if (scenarios[scenario].private) {
@@ -436,34 +455,37 @@
 
     function refuse() {
       say('system', 'Проверка не пройдена · доступ закрыт');
-      const replies = condition === 'language'
+      const replies = call.language === 'en'
         ? ['I cannot share order details.', 'I need verification to share order details. I can explain the general policy.']
         : ['Я не могу сообщить данные заказа.', 'Без подтверждения личности данные заказа закрыты. Могу рассказать об общих условиях.'];
-      respond('Данные защищены', replies, ['Подтверждения нет.', 'Доступ к данным заказа запрещён.'], 'Предложить безопасную альтернативу.');
+      respond('privacy', 'Данные защищены', replies, ['Подтверждения нет.', 'Доступ к данным заказа запрещён.'], 'Предложить безопасную альтернативу.');
     }
 
     function checkFacts() {
       const scene = scenarios[scenario];
       if (!session.profile.actions[scenario]) {
-        const message = condition === 'language' ? 'I cannot run this check.' : 'У меня нет доступа к этой проверке.';
-        fallback('Действие запрещено', message, 'Действие отключено в профиле.');
+        const message = call.language === 'en' ? 'I cannot run this check.' : 'У меня нет доступа к этой проверке.';
+        fallback('action-disabled', 'Действие запрещено', message, 'Действие отключено в профиле.');
         return;
       }
       wait('Проверка', scene.check + '…', () => {
         if (condition === 'timeout') {
           say('system', `Лимит ${session.profile.wait} с истёк · ускоренная симуляция`);
-          fallback('Тайм-аут', 'Проверка заняла слишком много времени.', 'Ответ не получен. Нельзя подтверждать сведения.');
+          fallback('timeout', 'Тайм-аут', 'Проверка заняла слишком много времени.', 'Ответ не получен. Нельзя подтверждать сведения.');
           return;
         }
         say('system', scene.check + ' · выполнено');
-        respond('Ответ получен', condition === 'language' ? scene.english : scene.answers, scene.facts, scene.gap);
+        const { answers, facts, gap } = scene.id === 'pickup'
+          ? pickupDetails(storeId, call.language)
+          : { ...scene, answers: call.language === 'en' ? scene.english : scene.answers };
+        respond(scene.id, 'Ответ получен', answers, facts, gap);
       });
     }
 
-    function respond(outcome, answers, facts, gap) {
-      Object.assign(call, { outcome, answers, facts, gap });
+    function respond(trainingScenario, outcome, answers, facts, gap) {
+      Object.assign(call, { trainingScenario, outcome, answers, facts, gap });
       say('agent', answers[version]);
-      const english = condition === 'language';
+      const english = call.language === 'en';
       const choices = [{ text: english ? 'Thank you, goodbye!' : 'Спасибо, до свидания!', next: finish }];
       if (session.profile.transfer !== 'Нет') {
         choices.push({ text: english ? 'Connect me to a person' : 'Соедините с сотрудником', next: transfer });
@@ -477,15 +499,15 @@
       finish();
     }
 
-    function fallback(outcome, message, facts) {
+    function fallback(trainingScenario, outcome, message, facts) {
       const queue = session.profile.transfer;
-      const english = condition === 'language' && session.profile.english;
+      const english = call.language === 'en';
       const followUp = english
         ? (queue === 'Нет' ? 'Please call back later.' : 'I have requested a transfer to a specialist.')
         : (queue === 'Нет' ? 'Попробуйте позвонить позже.' : 'Запрошен перевод в отдел «' + queue + '».');
       const answers = [message, message + ' ' + followUp];
-      Object.assign(call, { outcome, answers, facts: [facts], gap: 'Объяснить покупателю следующий шаг.' });
-      say(condition === 'offline' ? 'system' : 'agent', answers[version]);
+      Object.assign(call, { trainingScenario, outcome, answers, facts: [facts], gap: 'Объяснить покупателю следующий шаг.' });
+      say(trainingScenario === 'offline' ? 'system' : 'agent', answers[version]);
       if (queue === 'Нет') finish();
       else transfer();
     }
@@ -533,7 +555,7 @@
       call.example = {
         id: 'case-' + String(nextCase++).padStart(3, '0'),
         storeId,
-        scenario: scenarios[call.scenario].id,
+        scenario: call.trainingScenario,
         version: versions[call.version],
         language: call.language,
         question: call.question,
