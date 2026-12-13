@@ -7,7 +7,7 @@
   const links = [...document.querySelectorAll('.rail a')];
   const options = { navigation: false, storeId: shop.value };
   const views = {
-    overview: Overview.mount(byId('overview'), options),
+    overview: Overview.mount(byId('overview'), { ...options, onNavigate: navigate }),
     knowledge: Knowledge.mount(byId('knowledge'), { ...options, role: role.value }),
     agents: Agents.mount(byId('agents'), options)
   };
@@ -16,7 +16,17 @@
     ['agents', 'agents'], ['playground', 'agents'],
     ['knowledge', 'knowledge'], ['training', 'knowledge']
   ]);
+  // Only an entry ID goes into browser history. Search and filters live in this store session.
+  const selections = new Map();
+  let nextEntry = 0;
+  const newEntry = () => ({ overview: `${performance.timeOrigin}-${++nextEntry}` });
+  let activeEntry;
   let current;
+
+  function navigate(route, selection) {
+    history.pushState(newEntry(), '', '#' + route);
+    show(route, { selection });
+  }
   function mark(route) {
     current = route;
     for (const link of links) {
@@ -27,8 +37,15 @@
       } else link.removeAttribute('aria-current');
     }
   }
-  function show(route, focus = true) {
+  function show(route, { focus = true, selection } = {}) {
     if (!routes.has(route)) route = 'dashboard';
+    // At hashchange the URL already points to the destination, but the view still holds the old selection.
+    if (activeEntry) selections.set(activeEntry, views.overview.getSelection());
+    activeEntry = null;
+    if (route === 'dashboard' || route === 'history') {
+      if (!history.state?.overview) history.replaceState(newEntry(), '');
+      activeEntry = history.state.overview;
+    }
     const group = routes.get(route);
     const unavailable = group === 'overview' && !views.overview.setStore && shop.value !== 'demo-1';
     if (current === 'playground' && group !== 'agents') views.agents.open('agents');
@@ -36,7 +53,7 @@
     for (const id of Object.keys(views)) byId(id).hidden = unavailable || id !== group;
     byId('unavailable').hidden = !unavailable;
     mark(route);
-    if (!unavailable) views[group].open(route);
+    if (!unavailable) views[group].open(route, selection);
     if (focus) {
       const title = byId(unavailable ? 'unavailable' : group).querySelector('h1,h2');
       title.tabIndex = -1;
@@ -45,8 +62,10 @@
     window.scrollTo(0, 0);
   }
   function changeShop() {
+    activeEntry = null;
+    selections.clear();
     for (const view of Object.values(views)) view.setStore?.(shop.value);
-    show(current, false);
+    show(current, { focus: false });
     shop.focus({ preventScroll: true });
   }
   byId('first').addEventListener('click', () => {
@@ -60,23 +79,14 @@
     status.innerHTML = 'Пример передан. <a href="#training">Открыть очередь AI Training</a>';
     status.hidden = false;
   });
-  // Overview switches between the dashboard and history inside its own view.
-  byId('overview').addEventListener('click', event => {
-    const button = event.target.closest('button');
-    if (!button) return;
-    const route = button.matches('[data-metric],[data-bucket],[data-result]') ? 'history'
-      : button.matches('[data-action="dashboard"]') ? 'dashboard' : null;
-    if (route) {
-      mark(route);
-      history.pushState(null, '', '#' + route);
-    }
+  window.addEventListener('hashchange', () => {
+    show(location.hash.slice(1), { selection: selections.get(history.state?.overview) });
   });
-  window.addEventListener('hashchange', () => show(location.hash.slice(1)));
   for (const link of links) link.addEventListener('click', event => {
     if (link.hash === location.hash) {
       event.preventDefault();
       show(current);
     }
   });
-  show(location.hash.slice(1), false);
+  show(location.hash.slice(1), { focus: false });
 })();

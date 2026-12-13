@@ -218,7 +218,7 @@
       </button>`).join('');
   }
 
-  function mount(container, { storeId = 'demo-1', navigation = true } = {}) {
+  function mount(container, { storeId = 'demo-1', navigation = true, onNavigate } = {}) {
     const root = document.createElement('div');
     root.className = 'ov';
     root.lang = 'ru';
@@ -403,14 +403,20 @@
       filters = {};
       render(root.contains(document.activeElement) ? 'h2' : null);
     }
-    function open(route) {
+    function open(route, selection) {
       const key = String(route).toLowerCase().replace(/[-_ ]/g, '');
       const next = { dashboard: 'dashboard', history: 'history', callhistory: 'history', sms: 'sms', smscenter: 'sms' }[key];
       if (!next) return;
       page = next;
       stack.length = 0;
-      filters = {};
+      days = selection?.days ?? days;
+      filters = { ...selection?.filters };
       render();
+    }
+    function navigate(route, filters = {}) {
+      const selection = { days, filters };
+      if (onNavigate) onNavigate(route, selection);
+      else open(route, selection);
     }
     function show(type, id, origin) {
       if (!origin) stack.length = 0;
@@ -428,7 +434,7 @@
       const origin = `[data-${key}="${value}"]` + (data.time ? `[data-time="${data.time}"]` : '');
       if (data.page) return open(data.page);
       if (data.action === 'back') return back();
-      if (data.action === 'dashboard') return open('dashboard');
+      if (data.action === 'dashboard') return navigate('dashboard');
       if (['order', 'customer', 'case', 'message'].includes(key)) {
         return show(key, key === 'message' ? Number(value) : value, origin);
       }
@@ -439,9 +445,8 @@
       }
       if (data.action === 'reset') filters = {};
       if (data.metric || data.result != null || data.bucket != null) {
-        page = 'history';
-        filters = data.metric ? { metric: data.metric } : data.result != null
-          ? { result: results[data.result] } : { bucket: Number(data.bucket) };
+        return navigate('history', data.metric ? { metric: data.metric } : data.result != null
+          ? { result: results[data.result] } : { bucket: Number(data.bucket) });
       }
       if (data.tab) {
         smsTab = data.tab;
@@ -479,6 +484,7 @@
     render(null);
     return {
       open, setStore,
+      getSelection: () => ({ days, filters: { ...filters } }),
       order: id => show('order', String(id)),
       customer: id => show('customer', String(id)),
       destroy() {
