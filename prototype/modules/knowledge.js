@@ -8,7 +8,7 @@
   const languages = { ru: 'Русский', en: 'English', uk: 'Українська', de: 'Deutsch', pl: 'Polski' }
   const statuses = {
     live: 'Опубликовано', draft: 'Черновик', pending: 'На согласовании',
-    received: 'На разборе', rejected: 'Отклонено', approved: 'Принято'
+    received: 'На разборе', rejected: 'Отклонено', approved: 'Принято', reviewed: 'Разобрано'
   }
   const icons = {
     book: 'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15',
@@ -45,13 +45,19 @@
     article('operator', 'Передача сотруднику', 'Если вопрос требует ручной проверки, предложите соединить покупателя с сотрудником.', true)
   ]
 
+  const pickupPoints = new Map([
+    ['demo-1', { point: 'Север', until: '20:00' }],
+    ['demo-2', { point: 'Маяк', until: '19:00' }]
+  ])
+  const pickupPoint = id => pickupPoints.get(id) || { point: 'Центр', until: '19:00' }
+
   function getStore(id) {
     if (!stores.has(id)) {
-      const point = id === 'demo-1' ? 'Север' : id === 'demo-2' ? 'Маяк' : 'Центр'
+      const { point, until } = pickupPoint(id)
       stores.set(id, {
         cases: new Map(),
         articles: [
-          article('pickup', 'Самовывоз заказа', `Заказ можно забрать в пункте «${point}».`),
+          article('pickup', 'Самовывоз заказа', `Заказ можно забрать в пункте «${point}» до ${until}.`),
           article('delivery', 'Условия доставки', 'Доступные интервалы доставки отображаются при оформлении заказа.'),
           article('payment', 'Способы оплаты', 'При оформлении заказа можно оплатить покупку банковской картой.'),
           article('order', 'Сроки заказа', 'После проверки личности уточните статус и ожидаемую дату готовности заказа.'),
@@ -63,6 +69,23 @@
     return stores.get(id)
   }
 
+  const outcomes = new Map([
+    ['privacy', 'Нет подтверждения личности'],
+    ['offline', 'Агент недоступен'],
+    ['route', 'Ошибка маршрута'],
+    ['timeout', 'Время ожидания истекло'],
+    ['action-disabled', 'Действие отключено'],
+    ['language-disabled', 'Язык отключён']
+  ])
+
+  // The original stage 1 Playground kept the selected topic on failure.
+  const legacyFacts = new Set([
+    'Доступ к данным заказа запрещён.', 'Не удалось подключить агента.',
+    'Неверная линия. Данные магазина не запрашивались.',
+    'Ответ не получен. Нельзя подтверждать сведения.',
+    'Действие отключено в профиле.', 'Доступен только русский язык.'
+  ])
+
   function receive({ detail }) {
     const fields = ['id','storeId','scenario','version','language','question','answer','missed','feedback']
     if (!detail || !fields.every(k => typeof detail[k] === 'string' && detail[k].trim())) return
@@ -72,36 +95,39 @@
 
     const data = Object.fromEntries(fields.map(k => [k, detail[k]]))
     data.facts = [...detail.facts]
-    const key = data.scenario.toLowerCase()
-    const target = findTarget(store, data)
-    const proposal = data.language === 'ru'
-      ? [data.answer, ...data.facts.filter(f => !data.answer.includes(f))].join(' ')
-      : data.answer
-    store.cases.set(data.id, {
-      data, state: 'received', proposal, target: target || article(key, data.question, null)
-    })
+    // Only the six predefined store topics can be used as article targets.
+    const topic = store.articles.find(a => a.key === data.scenario)
+    const item = { data, state: 'received' }
+    if (!topic || data.facts.some(fact => legacyFacts.has(fact))) {
+      item.reason = outcomes.get(data.scenario) || (topic ? 'Особый исход' : 'Неизвестная тема')
+    } else {
+      item.target = findTarget(store, data) || topic
+      item.proposal = data.language === 'ru'
+        ? [data.answer, ...data.facts.filter(f => !data.answer.includes(f))].join(' ')
+        : data.answer
+    }
+    store.cases.set(data.id, item)
     for (const view of views) view.incoming(data.storeId)
   }
 
   function findTarget(store, data) {
-    return store.articles.find(a => a.key === data.scenario.toLowerCase() &&
+    return store.articles.find(a => a.key === data.scenario &&
       (live(a)?.language === data.language || a.draft?.language === data.language))
   }
 
   function sample(storeId) {
-    const north = storeId === 'demo-1'
-    const point = north ? 'Север' : storeId === 'demo-2' ? 'Маяк' : 'Центр'
+    const { point, until } = pickupPoint(storeId)
     receive({ detail: {
       id: 'w3-sample-pickup', storeId, scenario: 'pickup', version: 'v1', language: 'ru',
       question: 'Где и до какого времени забрать заказ?', answer: `В пункте «${point}».`,
-      facts: [`Пункт «${point}» работает до ${north ? '20:00' : '19:00'}.`],
+      facts: [`Пункт «${point}» работает до ${until}.`],
       missed: 'Время закрытия', feedback: 'Указать часы работы.'
     } })
   }
 
   // Replay routes only the corrected scenario and language to the proposed article.
   function replay(item, example) {
-    const applies = item.data.scenario.toLowerCase() === example.scenario.toLowerCase()
+    const applies = item.data.scenario === example.scenario
       && item.data.language === example.language
     return applies ? item.proposal : example.answer
   }
@@ -158,11 +184,19 @@
     }
 
     function queue() {
-      return `<div class="k-queue"><strong>Ситуации из Playground</strong><span>${cases().length}</span></div>
-        <div class="k-list">${cases().map((item, index) => `
+      const items = cases()
+      if (!items.length) return '<p class="k-empty">Новых ситуаций пока нет</p>'
+      const section = (title, entries) => entries.length ? `
+        <div class="k-queue"><strong>${title}</strong><span>${entries.length}</span></div>
+        ${entries.map(([index, item]) => `
           <button type="button" class="k-entry" data-action="case" data-index="${index}" aria-pressed="${item === currentCase}">
-          <span>${escape(item.data.question)}<small>${escape(item.data.scenario)} · ${escape(item.data.version)} · ${escape(item.data.language)}</small>
-          ${badge(item.state)}</span></button>`).join('') || '<p class="k-empty">Новых ситуаций пока нет</p>'}</div>`
+          <span>${escape(item.data.question)}<small>${escape(item.reason || item.data.scenario)} · ${escape(item.data.version)} · ${escape(item.data.language)}</small>
+          ${badge(item.state)}</span></button>`).join('')}` : ''
+      const entries = [...items.entries()]
+      return `<div class="k-list">
+        ${section('Только разбор', entries.filter(([, item]) => !item.target))}
+        ${section('Правки статей', entries.filter(([, item]) => item.target))}
+      </div>`
     }
 
     function decision(a) {
@@ -226,12 +260,15 @@
         ${button('sample','Разобрать пример','k-primary','arrow')}</div>`
       const { data, target, state } = item
       const open = state === 'received'
-      return `<div class="k-top"><div><small>${escape(data.scenario)} · ${escape(data.version)} · ${escape(language(data.language))}</small>
+      const context = `<div class="k-top"><div><small>${escape(data.scenario)} · ${escape(data.version)} · ${escape(language(data.language))}</small>
           <h2 tabindex="-1">${escape(data.question)}</h2></div>${badge(state)}</div>
         <div class="k-section"><h4>Ответ агента</h4>${text(data.answer)}
           <h4>Факты</h4><ul>${data.facts.map(f => `<li>${escape(f)}</li>`).join('') || '<li>Нет данных</li>'}</ul>
-          <div class="k-alert"><b>Упущено</b>${text(data.missed)}<b>Замечание тестировщика</b>${text(data.feedback)}</div></div>
-        <div class="k-section"><small>Статья магазина · ${escape(target.title)}</small>
+          <div class="k-alert"><b>Упущено</b>${text(data.missed)}<b>Замечание тестировщика</b>${text(data.feedback)}</div></div>`
+      if (!target) return context + `<div class="k-section">
+        <h3>${escape(item.reason)}</h3><p>Только разбор ситуации. Изменение статей для этого примера недоступно.</p>
+        ${open && editor() ? button('review','Завершить разбор','','check') : ''}</div>`
+      return context + `<div class="k-section"><small>Статья магазина · ${escape(target.title)}</small>
           ${open && editor() ? `<label>Предложение<textarea rows="4" data-field="proposal">${escape(item.proposal)}</textarea></label>
             <div class="k-actions">${button('compare','Сравнить ответы','k-primary','spark')}${button('decline','Отклонить предложение','k-danger')}</div>` :
             '<h4>Предложение</h4>'+text(item.proposal)}
@@ -346,6 +383,13 @@
     function train(action) {
       const item = currentCase
       if (!editor() || item?.state !== 'received') return
+      if (!item.target) {
+        if (action === 'review') {
+          item.state = 'reviewed'
+          update('Разбор завершён.')
+        }
+        return
+      }
       if (action === 'decline') {
         item.state = 'rejected'
         update('Предложение отклонено.')
@@ -364,7 +408,7 @@
         render('[data-action="send"]')
       }
       if (action === 'send' && item.control) {
-        const a = findTarget(store(), item.data) || article(item.target.key, item.data.question, null)
+        const a = findTarget(store(), item.data) || article(item.target.key, item.target.title, null)
         if (a.draft) return notice('У этой статьи уже есть правка. Завершите её согласование в базе знаний.')
         if (live(a)?.body === item.proposal) return notice('Предложение уже опубликовано.')
         if (!store().articles.includes(a)) store().articles.push(a)
@@ -409,7 +453,7 @@
       if (!editor()) return
       const field = target.dataset.field
       if (edit && (field === 'body' || field === 'language')) edit[field] = target.value
-      if (field === 'proposal' && currentCase?.state === 'received') {
+      if (field === 'proposal' && currentCase?.target && currentCase.state === 'received') {
         currentCase.proposal = target.value
         currentCase.control = null
         find('.k-comparison').replaceChildren()
@@ -452,7 +496,11 @@
 
     const view = {
       incoming(id) {
-        if (id !== storeId || page !== 'training') return
+        if (id !== storeId) return
+        if (page !== 'training' || root.closest('[hidden]')) {
+          currentCase = cases()[0]
+          return
+        }
         if (!currentCase) render()
         else find('aside').innerHTML = queue()
       },
