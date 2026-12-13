@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>AI Call Center · Демо</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="modules/overview.css">
+  <link rel="stylesheet" href="modules/agents.css">
+  <link rel="stylesheet" href="modules/knowledge.css">
+  <link rel="stylesheet" href="shell.css">
+  <script defer src="modules/overview.js"></script>
+  <script defer src="modules/agents.js"></script>
+  <script defer src="modules/knowledge.js"></script>
+  <script defer src="shell.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
+        <rect width="36" height="36" rx="10" fill="#66e2c6"/>
+        <path d="M8 16v4m5-9v14m5-18v22m5-16v10m5-7v4" stroke="#103144" stroke-width="2.6" stroke-linecap="round"/>
+      </svg>
+      AI Call Center
+    </div>
+    <div class="switches">
+      <label>Магазин<select id="shop"><option value="demo-1">Лумо</option><option value="demo-2">Нова</option></select></label>
+      <label>Роль в базе знаний<select id="role"><option value="editor">Редактор</option><option value="approver">Согласующий</option><option value="viewer">Только чтение</option></select></label>
+    </div>
+  </header>
+  <div class="frame">
+    <aside class="rail">
+      <nav aria-label="Разделы центра">
+        <strong>Обращения</strong>
+        <a href="#dashboard">Обзор</a>
+        <a href="#history">История звонков</a>
+        <a href="#sms">SMS-центр</a>
+        <strong>Агенты</strong>
+        <a href="#agents">AI Agents</a>
+        <a href="#playground">Playground</a>
+        <strong>Знания</strong>
+        <a href="#knowledge">База знаний</a>
+        <a href="#training">AI Training</a>
+      </nav>
+    </aside>
+    <main>
+      <div class="context"><b>Демо</b> Вымышленные данные. Звонки и SMS имитируются.</div>
+      <p id="status" role="status" hidden></p>
+      <section id="unavailable" hidden>
+        <h2 tabindex="-1">Нет данных для этого магазина</h2>
+        <p>В этой сборке обзор, история звонков и SMS доступны только для «Лумо».</p>
+        <button id="first">Перейти в «Лумо»</button>
+      </section>
+      <div id="overview" hidden></div>
+      <div id="agents" hidden></div>
+      <div id="knowledge" hidden></div>
+      <noscript>Для запуска прототипа включите JavaScript.</noscript>
+    </main>
+  </div>
+</body>
+</html>

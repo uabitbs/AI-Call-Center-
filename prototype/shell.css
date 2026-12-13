@@ -1,0 +1,35 @@
+body { margin:0; color:#172d40; background:#f6f8fa; font:15px/1.5 system-ui,sans-serif }
+[hidden] { display:none !important }
+.topbar, .brand, .switches, .context { display:flex; align-items:center; gap:14px }
+.topbar { background:#122f40; color:white; padding:16px clamp(16px,3vw,48px); justify-content:space-between; flex-wrap:wrap }
+.brand { font-weight:700; font-size:21px; letter-spacing:-.7px }
+.switches label { color:#c2d7e1; font-size:12px; font-weight:500; display:grid; gap:3px; min-width:0 }
+.switches select { color:white; background:#214355; padding:6px 9px; font:600 14px system-ui; border:1px solid #53707f; border-radius:7px; min-height:40px; width:100% }
+.frame { display:grid; grid-template-columns:224px minmax(0,1fr); max-width:1770px; margin:auto }
+.rail { background:white; border-right:1px solid #dde6ed; min-height:calc(100vh - 94px) }
+.rail nav { position:sticky; top:0; display:grid; gap:3px; padding:18px 14px }
+.rail strong { margin:18px 14px 5px; font-size:11px; color:#5e7380; text-transform:uppercase; letter-spacing:1.6px }
+.rail a { display:flex; align-items:center; padding:0 14px; min-height:44px; text-decoration:none; font-size:14px; font-weight:550; border-radius:9px; color:#364d5d }
+.rail a:hover { background:#f0f5f7 }
+.rail a[aria-current] { background:#def6ef; color:#00665d; font-weight:700 }
+.rail a:focus-visible, #first:focus-visible { outline:3px solid #017f73 }
+.switches select:focus-visible { outline:3px solid #66e2c6 }
+main { padding:clamp(16px,2.4vw,36px); min-width:0 }
+.context { color:#506579; font-size:13px; margin-bottom:18px; gap:10px }
+.context b { padding:3px 9px; border-radius:6px; background:#dbe9f5; color:#285077 }
+#unavailable, #status { background:white; padding:20px; border-radius:12px; border:1px solid #dfe6ea }
+#first { border:0; background:#006f68; color:white; padding:12px; font:inherit; border-radius:8px; cursor:pointer }
+#agents .ag-app, #knowledge .w3-knowledge { background:transparent; padding:0 }
+@media(max-width:950px) {
+  .frame { display:block }
+  .rail { min-height:0; border:0; border-bottom:1px solid #dde6ed }
+  .rail nav { display:flex; overflow:auto; padding:6px 12px }
+  .rail a { flex-shrink:0; padding:0 10px }
+  .rail strong { display:none }
+}
+@media(max-width:560px) {
+  .switches { display:grid; grid-template-columns:1fr 1.55fr; width:100%; gap:10px }
+  .switches select { min-height:44px; font-size:16px }
+  .context { font-size:12px }
+  main { padding:12px }
+}
